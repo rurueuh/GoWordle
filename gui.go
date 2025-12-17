@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image/color"
 	"math/rand/v2"
+	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/app"
@@ -13,11 +14,19 @@ import (
 	"fyne.io/fyne/v2/widget"
 )
 
+type Status int8
+
+const (
+	NONE Status = iota
+	GREEN
+	YELLOW
+)
+
 type clickableBox struct {
 	widget.BaseWidget
 	rect   *canvas.Rectangle
 	text   *canvas.Text
-	active bool
+	active Status
 }
 
 func newClickableBox() *clickableBox {
@@ -70,10 +79,17 @@ func (r *clickableBoxRenderer) Objects() []fyne.CanvasObject {
 func (r *clickableBoxRenderer) Destroy() {}
 
 func (b *clickableBox) Tapped(_ *fyne.PointEvent) {
-	b.active = !b.active
-	if b.active {
-		b.rect.FillColor = color.RGBA{R: 100, G: 170, B: 100, A: 255}
+	if b.active == YELLOW {
+		b.active = NONE
 	} else {
+		b.active++
+	}
+	switch b.active {
+	case GREEN:
+		b.rect.FillColor = color.RGBA{R: 100, G: 170, B: 100, A: 255}
+	case YELLOW:
+		b.rect.FillColor = color.RGBA{R: 230, G: 170, B: 0, A: 255}
+	default:
 		b.rect.FillColor = color.Gray{Y: 200}
 	}
 	b.Refresh()
@@ -85,11 +101,7 @@ func getGridPattern(boxes []*clickableBox) [][]int {
 		row := make([]int, 5)
 		for c := range 5 {
 			idx := r*5 + c
-			if boxes[idx].active {
-				row[c] = 1
-			} else {
-				row[c] = 0
-			}
+			row[c] = int(boxes[idx].active)
 		}
 		pattern[r] = row
 	}
@@ -110,19 +122,49 @@ func main() {
 		gridContainer.Add(box)
 	}
 
+	text := widget.NewTextGridFromString("Enter the wordle word day")
+	textContent := container.NewVBox(text)
+
 	input := widget.NewEntry()
 	input.SetPlaceHolder("Enter Word of the day...")
 	inputContent := container.NewVBox(input)
 
-	saveButton := widget.NewButton("Show Pattern", func() {
+	var saveButton *widget.Button
+	saveButton = widget.NewButton("Show Pattern", func() {
+		if input.Text == "" {
+			go func() {
+				time.Sleep(3 * time.Second)
+				go fyne.Do(func() {
+					saveButton.SetText("Show Pattern")
+				})
+			}()
+			saveButton.SetText("Please enter the word of the days")
+			return
+		}
+		if len(input.Text) != 5 {
+			go func() {
+				time.Sleep(3 * time.Second)
+				go fyne.Do(func() {
+					saveButton.SetText("Show Pattern")
+				})
+			}()
+			saveButton.SetText("Please enter only five character word day")
+			return
+		}
 		currentPattern := getGridPattern(boxes)
 
-		fmt.Printf("Patern : %v\n", currentPattern)
+		fmt.Printf("Pattern : %v\n", currentPattern)
 		words := findWord(currentPattern, input.Text)
 
 		for i := range 6 {
 			if len(words[i]) == 0 {
-				fmt.Printf("no valid pattern found")
+				go func() {
+					time.Sleep(3 * time.Second)
+					go fyne.Do(func() {
+						saveButton.SetText("Show Pattern")
+					})
+				}()
+				saveButton.SetText("No Pattern found")
 				return
 			}
 		}
@@ -130,16 +172,19 @@ func main() {
 		for i := range 6 {
 			randomWord := rand.IntN(len(words[i]))
 			boxes[0+i*5].text.Text = string(words[i][randomWord][0])
+			boxes[0+i*5].text.Refresh()
 			boxes[1+i*5].text.Text = string(words[i][randomWord][1])
+			boxes[1+i*5].text.Refresh()
 			boxes[2+i*5].text.Text = string(words[i][randomWord][2])
+			boxes[2+i*5].text.Refresh()
 			boxes[3+i*5].text.Text = string(words[i][randomWord][3])
+			boxes[3+i*5].text.Refresh()
 			boxes[4+i*5].text.Text = string(words[i][randomWord][4])
+			boxes[4+i*5].text.Refresh()
 		}
 	})
 
-	content := container.NewBorder(nil, saveButton, nil, nil, container.NewCenter(gridContainer))
-
-	content.Add(inputContent)
+	content := container.NewBorder(textContent, saveButton, nil, nil, container.NewCenter(gridContainer), inputContent)
 
 	myWindow.SetContent(content)
 	myWindow.ShowAndRun()
